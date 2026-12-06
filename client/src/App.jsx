@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
-import { Radio, PlusCircle, LogOut, UserCheck, LocateFixed } from 'lucide-react';
+import { Radio, PlusCircle, LogOut, UserCheck, LocateFixed, WifiOff, RefreshCw } from 'lucide-react';
 import api from './api/axios';
 import FloodMap from './components/FloodMap';
 import ReportModal from './components/ReportModal';
 import IncidentSidebar from './components/IncidentSidebar';
+import { flushIncidentQueue, getQueuedIncidents } from './utils/offlineQueue';
 
 const socket = io('http://localhost:5000');
 
@@ -18,21 +19,91 @@ export default function App() {
   const [selectedCoords, setSelectedCoords] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [syncingQueue, setSyncingQueue] = useState(false);
+
+  const refreshQueuedCount = useCallback(async () => {
+    try {
+      const items = await getQueuedIncidents();
+      setQueuedCount(items.length);
+    } catch (err) {
+      console.error('Error reading offline queue:', err);
+    }
+  }, []);
+
+  const syncOfflineReports = useCallback(async () => {
+    if (!navigator.onLine) {
+      await refreshQueuedCount();
+      return;
+    }
+    setSyncingQueue(true);
+    try {
+      const { synced, remaining } = await flushIncidentQueue(async (formData) => {
+        const { data } = await api.post('/incidents', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        if (data?.incident) {
+          setIncidents((prev) =>
+            prev.some((i) => i._id === data.incident._id) ? prev : [data.incident, ...prev]
+          );
+        }
+      });
+      setQueuedCount(remaining);
+      if (synced > 0) {
+        const res = await api.get('/incidents');
+        setIncidents(res.data);
+      }
+    } catch (err) {
+      console.error('Offline queue sync error:', err);
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [refreshQueuedCount]);
 
   useEffect(() => {
+    let active = true;
+
     const fetchInitialData = async () => {
       try {
         const [zonesRes, incRes] = await Promise.all([
           api.get('/incidents/hazard-zones'),
           api.get('/incidents'),
         ]);
+        if (!active) return;
         setHazardZones(zonesRes.data);
         setIncidents(incRes.data);
       } catch (err) {
         console.error('Error loading geospatial data:', err);
       }
     };
+
+    const initOfflineQueue = async () => {
+      try {
+        const items = await getQueuedIncidents();
+        if (!active) return;
+        setQueuedCount(items.length);
+        if (navigator.onLine && items.length > 0) {
+          await syncOfflineReports();
+        }
+      } catch (err) {
+        console.error('Error initializing offline queue:', err);
+      }
+    };
+
     fetchInitialData();
+    initOfflineQueue();
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      syncOfflineReports();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
     socket.on('incident:new', (newIncident) => {
       setIncidents((prev) =>
@@ -47,10 +118,13 @@ export default function App() {
     });
 
     return () => {
+      active = false;
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       socket.off('incident:new');
       socket.off('incident:updated');
     };
-  }, []);
+  }, [syncOfflineReports]);
 
   const handleUseMyLocation = () => {
     if (!navigator.geolocation) {
@@ -105,6 +179,25 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {!isOnline && (
+            <div className="flex items-center gap-1.5 bg-amber-950/80 border border-amber-700 text-amber-300 text-xs font-semibold px-2.5 py-1.5 rounded-lg">
+              <WifiOff className="w-3.5 h-3.5" />
+              Offline Mode
+            </div>
+          )}
+
+          {queuedCount > 0 && (
+            <button
+              onClick={syncOfflineReports}
+              disabled={!isOnline || syncingQueue}
+              className="flex items-center gap-1.5 bg-amber-600/20 hover:bg-amber-600/30 disabled:opacity-60 border border-amber-500/50 text-amber-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition"
+              title="Pending reports saved in IndexedDB"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
+              {syncingQueue ? 'Syncing...' : `Queued (${queuedCount})`}
+            </button>
+          )}
+
           {user ? (
             <>
               <button
@@ -193,7 +286,13 @@ export default function App() {
         <ReportModal
           coords={selectedCoords}
           onClose={() => setShowModal(false)}
-          onCreated={() => setSelectedCoords(null)}
+          onCreated={(data) => {
+            setSelectedCoords(null);
+            refreshQueuedCount();
+            if (data?.queuedOffline) {
+              alert('No network detected. Report & photo saved offline and will auto-sync when online.');
+            }
+          }}
         />
       )}
     </div>

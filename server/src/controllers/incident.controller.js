@@ -2,6 +2,7 @@ import Incident from '../models/Incident.js';
 import HazardZone from '../models/HazardZone.js';
 import { uploadToImageKit } from '../services/storage.service.js';
 import { verifyIncidentWithAI } from '../services/ai.service.js';
+import { inspectImageExif } from '../utils/exifCheck.js';
 
 // POST /api/incidents - Citizen submits geotagged report + photo
 export const createIncident = async (req, res) => {
@@ -24,9 +25,10 @@ export const createIncident = async (req, res) => {
             geometry: { $geoIntersects: { $geometry: point } },
         });
 
-        // 2. Spatial Duplicate Check: Any active report within 300 meters in the last 6 hours?
+        // 2. Spatial Duplicate Check: Any active verified report within 300 meters in the last 6 hours?
         const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000);
         const nearbyIncident = await Incident.findOne({
+            status: { $in: ['verified', 'dispatched'] },
             createdAt: { $gte: sixHoursAgo },
             location: {
                 $near: {
@@ -35,6 +37,9 @@ export const createIncident = async (req, res) => {
                 },
             },
         });
+
+        // 2b. Inspect EXIF metadata from uploaded buffer (timestamps / device tags)
+        const exifInfo = await inspectImageExif(req.file.buffer);
 
         // 3. Run Gemini Multimodal Verification + ImageKit CDN Upload in parallel
         const [aiResult, uploadedImage] = await Promise.all([
@@ -45,6 +50,8 @@ export const createIncident = async (req, res) => {
                 imageBuffer: req.file.buffer,
                 mimeType: req.file.mimetype,
                 hazardZone: matchedZone,
+                isDuplicate: Boolean(nearbyIncident),
+                exifInfo,
             }),
             uploadToImageKit(req.file.buffer, req.file.originalname),
         ]);

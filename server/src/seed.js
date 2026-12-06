@@ -33,33 +33,81 @@ const seedDatabase = async () => {
 
     await HazardZone.insertMany([
         {
-            district: 'Kamrup Metro (Brahmaputra Riverfront - Guwahati)',
+            district: 'Kamrup Metro – Brahmaputra Riverfront & Jhalukbari (NRSC Very High)',
             riskLevel: 'critical',
             geometry: {
                 type: 'Polygon',
                 coordinates: [
                     [
-                        [91.725, 26.175],
-                        [91.775, 26.175],
+                        [91.645, 26.135],
+                        [91.775, 26.135],
                         [91.775, 26.205],
-                        [91.725, 26.205],
-                        [91.725, 26.175],
+                        [91.645, 26.205],
+                        [91.645, 26.135],
                     ],
                 ],
             },
         },
         {
-            district: 'Dhemaji Floodplain Zone',
+            district: 'Kamrup Metro – Panikhati & Chandrapur Circle (NRSC Very High)',
+            riskLevel: 'critical',
+            geometry: {
+                type: 'Polygon',
+                coordinates: [
+                    [
+                        [91.855, 26.205],
+                        [91.915, 26.205],
+                        [91.915, 26.245],
+                        [91.855, 26.245],
+                        [91.855, 26.205],
+                    ],
+                ],
+            },
+        },
+        {
+            district: 'Kamrup Metro – Sonapur & Dimoria Basin (NRSC Very High)',
+            riskLevel: 'critical',
+            geometry: {
+                type: 'Polygon',
+                coordinates: [
+                    [
+                        [91.940, 26.100],
+                        [92.010, 26.100],
+                        [92.010, 26.150],
+                        [91.940, 26.150],
+                        [91.940, 26.100],
+                    ],
+                ],
+            },
+        },
+        {
+            district: 'Golaghat – Kaziranga & Bokakhat Floodplain (NRSC Very High)',
+            riskLevel: 'critical',
+            geometry: {
+                type: 'Polygon',
+                coordinates: [
+                    [
+                        [93.350, 26.620],
+                        [93.480, 26.620],
+                        [93.480, 26.680],
+                        [93.350, 26.680],
+                        [93.350, 26.620],
+                    ],
+                ],
+            },
+        },
+        {
+            district: 'Dhemaji – Sissiborgaon Lowland Zone (NRSC High/Very High)',
             riskLevel: 'high',
             geometry: {
                 type: 'Polygon',
                 coordinates: [
                     [
-                        [94.52, 27.45],
-                        [94.62, 27.45],
-                        [94.62, 27.52],
-                        [94.52, 27.52],
-                        [94.52, 27.45],
+                        [94.520, 27.450],
+                        [94.620, 27.450],
+                        [94.620, 27.520],
+                        [94.520, 27.520],
+                        [94.520, 27.450],
                     ],
                 ],
             },

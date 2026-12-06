@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { X, Upload, MapPin, Loader2 } from 'lucide-react';
 import api from '../api/axios';
+import { enqueueIncident } from '../utils/offlineQueue';
+import { compressIncidentImage } from '../utils/imageCompression';
 
 export default function ReportModal({ coords, onClose, onCreated }) {
     const [title, setTitle] = useState('');
@@ -19,7 +21,27 @@ export default function ReportModal({ coords, onClose, onCreated }) {
         setLoading(true);
         setError('');
 
+        const preparedImage = await compressIncidentImage(image);
+
+        const payload = {
+            title,
+            category,
+            description,
+            addressText,
+            longitude: coords.lng,
+            latitude: coords.lat,
+            fileBlob: preparedImage,
+            fileName: preparedImage.name,
+        };
+
         try {
+            if (!navigator.onLine) {
+                await enqueueIncident(payload);
+                onCreated({ queuedOffline: true });
+                onClose();
+                return;
+            }
+
             const formData = new FormData();
             formData.append('title', title);
             formData.append('category', category);
@@ -27,7 +49,7 @@ export default function ReportModal({ coords, onClose, onCreated }) {
             formData.append('addressText', addressText);
             formData.append('longitude', coords.lng);
             formData.append('latitude', coords.lat);
-            formData.append('image', image);
+            formData.append('image', preparedImage, preparedImage.name);
 
             const { data } = await api.post('/incidents', formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
@@ -36,7 +58,18 @@ export default function ReportModal({ coords, onClose, onCreated }) {
             onCreated(data);
             onClose();
         } catch (err) {
-            setError(err.response?.data?.message || 'Failed to submit report');
+            if (!err.response) {
+                try {
+                    await enqueueIncident(payload);
+                    onCreated({ queuedOffline: true });
+                    onClose();
+                    return;
+                } catch {
+                    setError('Failed to save report offline.');
+                }
+            } else {
+                setError(err.response?.data?.message || 'Failed to submit report');
+            }
         } finally {
             setLoading(false);
         }
@@ -140,7 +173,7 @@ export default function ReportModal({ coords, onClose, onCreated }) {
                         {loading ? (
                             <>
                                 <Loader2 className="w-4 h-4 animate-spin" />
-                                Running Verification...
+                                Compressing & Verifying...
                             </>
                         ) : (
                             'Submit & Verify Report'

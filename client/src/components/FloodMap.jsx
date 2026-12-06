@@ -4,13 +4,15 @@ import L from 'leaflet';
 
 const createPinIcon = (severity, status) => {
     const color =
-        status === 'dispatched' || status === 'resolved'
-            ? '#10b981' // Emerald green when rescue dispatched
-            : severity >= 4
-                ? '#ef4444' // Critical red
-                : severity === 3
-                    ? '#f97316' // High orange
-                    : '#3b82f6'; // Moderate blue
+        status === 'resolved'
+            ? '#14b8a6' // Teal when incident is resolved
+            : status === 'dispatched'
+                ? '#10b981' // Emerald green when rescue dispatched
+                : severity >= 4
+                    ? '#ef4444' // Critical red
+                    : severity === 3
+                        ? '#f97316' // High orange
+                        : '#3b82f6'; // Moderate blue
 
     return L.divIcon({
         className: 'custom-pin',
@@ -113,9 +115,9 @@ export default function FloodMap({ hazardZones, incidents, selectedCoords, onSel
                                     alt={inc.title}
                                     className="w-full h-28 object-cover rounded"
                                 />
-                                <div className="flex items-center justify-between">
+                                <div className="flex items-center justify-between gap-1">
                                     <span className="font-bold text-sm text-slate-900">{inc.title}</span>
-                                    <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-semibold">
+                                    <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-semibold shrink-0">
                                         Sev {inc.aiVerification?.severityLevel}/5
                                     </span>
                                 </div>
@@ -123,6 +125,11 @@ export default function FloodMap({ hazardZones, incidents, selectedCoords, onSel
                                 <p className="text-emerald-700 font-medium">
                                     Guidance: {inc.aiVerification?.emergencyGuidance}
                                 </p>
+                                {inc.dispatchedResources?.length > 0 && (
+                                    <p className="text-slate-800 font-medium pt-1 border-t border-slate-200">
+                                        Resources ({inc.status}): {inc.dispatchedResources.join(', ')}
+                                    </p>
+                                )}
                             </div>
                         </Popup>
                     </Marker>
