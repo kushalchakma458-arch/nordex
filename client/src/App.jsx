@@ -1,13 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
-import { Radio, PlusCircle, LogOut, UserCheck, LocateFixed, WifiOff, RefreshCw } from 'lucide-react';
+import {
+  Radio,
+  PlusCircle,
+  LogOut,
+  UserCheck,
+  LocateFixed,
+  WifiOff,
+  RefreshCw,
+  Users,
+  Clock,
+  Activity,
+  Package,
+  Map as MapIcon,
+  ListFilter,
+} from 'lucide-react';
 import api from './api/axios';
 import FloodMap from './components/FloodMap';
 import ReportModal from './components/ReportModal';
 import IncidentSidebar from './components/IncidentSidebar';
 import { flushIncidentQueue, getQueuedIncidents } from './utils/offlineQueue';
 
-const socket = io('http://localhost:5000');
+const socket = io();
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -17,11 +31,13 @@ export default function App() {
   const [hazardZones, setHazardZones] = useState([]);
   const [incidents, setIncidents] = useState([]);
   const [selectedCoords, setSelectedCoords] = useState(null);
+  const [focusedIncident, setFocusedIncident] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [locating, setLocating] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [queuedCount, setQueuedCount] = useState(0);
   const [syncingQueue, setSyncingQueue] = useState(false);
+  const [mobileTab, setMobileTab] = useState('map'); // 'map' | 'feed'
 
   const refreshQueuedCount = useCallback(async () => {
     try {
@@ -117,18 +133,25 @@ export default function App() {
       );
     });
 
+    socket.on('incident:deleted', ({ id }) => {
+      setIncidents((prev) => prev.filter((i) => i._id !== id));
+      setFocusedIncident((prev) => (prev?._id === id ? null : prev));
+    });
+
     return () => {
       active = false;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       socket.off('incident:new');
       socket.off('incident:updated');
+      socket.off('incident:deleted');
     };
   }, [syncOfflineReports]);
 
   const handleUseMyLocation = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      setSelectedCoords({ lat: 26.185, lng: 91.75, flyTo: true });
+      setMobileTab('map');
       return;
     }
     setLocating(true);
@@ -139,14 +162,28 @@ export default function App() {
           lng: pos.coords.longitude,
           flyTo: true,
         });
+        setMobileTab('map');
         setLocating(false);
       },
-      (err) => {
+      () => {
         setLocating(false);
-        alert(`Unable to retrieve GPS location: ${err.message}`);
+        setSelectedCoords({ lat: 26.185, lng: 91.75, flyTo: true });
+        setMobileTab('map');
+        alert(
+          'Browser blocked automatic GPS—dropped a pin in Guwahati. Tap anywhere on the map to adjust.'
+        );
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
+  };
+
+  const handleOpenReportModal = () => {
+    if (!selectedCoords) {
+      alert('Tap anywhere on the map or tap "Use My GPS" first!');
+      setMobileTab('map');
+      return;
+    }
+    setShowModal(true);
   };
 
   const quickLogin = async (email) => {
@@ -166,23 +203,69 @@ export default function App() {
     setUser(null);
   };
 
+  const verifiedIncidents = incidents.filter((i) => i.status !== 'rejected');
+  const resolvedIncidents = verifiedIncidents.filter((i) => i.status === 'resolved');
+  const onTimeResolved = resolvedIncidents.filter((i) => i.onTimeFulfillment === true);
+  const awaitingCount = verifiedIncidents.filter((i) => i.status === 'verified').length;
+  const activeOpsCount = verifiedIncidents.filter(
+    (i) => i.status === 'dispatched' || i.status === 'delivered'
+  ).length;
+
+  const totalAffectedVerified = verifiedIncidents.reduce(
+    (sum, i) => sum + (Number(i.estimatedAffectedCount) || 10),
+    0
+  );
+  const peopleServedOnTime = onTimeResolved.reduce(
+    (sum, i) => sum + (Number(i.actualPeopleServed ?? i.estimatedAffectedCount) || 10),
+    0
+  );
+  const coveragePct =
+    totalAffectedVerified > 0
+      ? Math.round((peopleServedOnTime / totalAffectedVerified) * 100)
+      : 0;
+  const onTimeRate =
+    resolvedIncidents.length > 0
+      ? Math.round((onTimeResolved.length / resolvedIncidents.length) * 100)
+      : 0;
+
+  const needCounts = {};
+  for (const inc of verifiedIncidents) {
+    for (const need of inc.requestedNeeds || []) {
+      needCounts[need] = (needCounts[need] || 0) + 1;
+    }
+  }
+  const topNeeds = Object.entries(needCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
-      {/* Top Navbar */}
-      <header className="h-14 bg-slate-900 border-b border-slate-800 px-5 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5">
-          <Radio className="w-6 h-6 text-sky-400 animate-pulse" />
-          <span className="font-extrabold tracking-wide text-lg">NORDEX</span>
-          <span className="text-xs text-slate-400 hidden sm:inline">
-            | Assam Disaster & Flood Coordination Grid
-          </span>
+    <div className="min-h-screen w-full flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden pb-20 md:pb-0">
+      {/* Sticky Top Navbar */}
+      <header className="sticky top-0 z-[1100] bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3.5 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+            <Radio className="w-4 h-4 text-sky-400 animate-pulse" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="font-extrabold tracking-wider text-sm sm:text-base text-white">
+                NORDEX
+              </span>
+              <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-widest px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 shrink-0">
+                Live
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 truncate hidden sm:block">
+              Assam Disaster &amp; Flood Relief Coordination
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {!isOnline && (
-            <div className="flex items-center gap-1.5 bg-amber-950/80 border border-amber-700 text-amber-300 text-xs font-semibold px-2.5 py-1.5 rounded-lg">
+            <div className="flex items-center gap-1 bg-amber-950/90 border border-amber-700 text-amber-300 text-[11px] font-semibold px-2 py-1.5 rounded-lg">
               <WifiOff className="w-3.5 h-3.5" />
-              Offline Mode
+              <span className="hidden xs:inline">Offline</span>
             </div>
           )}
 
@@ -190,43 +273,40 @@ export default function App() {
             <button
               onClick={syncOfflineReports}
               disabled={!isOnline || syncingQueue}
-              className="flex items-center gap-1.5 bg-amber-600/20 hover:bg-amber-600/30 disabled:opacity-60 border border-amber-500/50 text-amber-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition"
+              className="flex items-center gap-1 bg-amber-600/20 hover:bg-amber-600/30 disabled:opacity-60 border border-amber-500/50 text-amber-200 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg transition"
               title="Pending reports saved in IndexedDB"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
-              {syncingQueue ? 'Syncing...' : `Queued (${queuedCount})`}
+              <span>{syncingQueue ? 'Sync' : `Queue (${queuedCount})`}</span>
             </button>
           )}
 
           {user ? (
             <>
+              {/* Desktop Primary Actions (moved to bottom thumb bar on mobile) */}
               <button
                 onClick={handleUseMyLocation}
                 disabled={locating}
-                className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold px-3 py-2 rounded-lg transition"
+                className="hidden md:flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold px-3.5 py-2 rounded-lg transition"
               >
                 <LocateFixed className="w-4 h-4" />
                 {locating ? 'Locating...' : 'Use My GPS'}
               </button>
 
               <button
-                onClick={() => {
-                  if (!selectedCoords) {
-                    alert('Click anywhere on the map or click "Use My GPS" first!');
-                    return;
-                  }
-                  setShowModal(true);
-                }}
-                className="flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 text-xs font-semibold px-3 py-2 rounded-lg transition"
+                onClick={handleOpenReportModal}
+                className="hidden md:flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 shadow-lg shadow-sky-950/60 text-xs font-semibold px-4 py-2 rounded-lg transition"
               >
                 <PlusCircle className="w-4 h-4" />
                 Report Incident
               </button>
 
-              <div className="flex items-center gap-2 bg-slate-800 px-3 py-1.5 rounded-lg text-xs">
-                <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
-                <span>{user.name}</span>
-                <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-sky-300">
+              <div className="flex items-center gap-1.5 bg-slate-800/90 border border-slate-700/80 px-2.5 py-1.5 rounded-lg text-xs">
+                <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="font-medium max-w-[90px] sm:max-w-none truncate">
+                  {user.name}
+                </span>
+                <span className="uppercase text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-700 text-sky-300">
                   {user.role}
                 </span>
               </div>
@@ -234,23 +314,23 @@ export default function App() {
               <button
                 onClick={logout}
                 title="Logout"
-                className="p-2 text-slate-400 hover:text-red-400 transition"
+                className="p-2 rounded-lg bg-slate-800/60 hover:bg-red-950/60 border border-slate-700/60 text-slate-400 hover:text-red-400 transition"
               >
                 <LogOut className="w-4 h-4" />
               </button>
             </>
           ) : (
-            <div className="flex items-center gap-2 text-xs">
+            <div className="hidden md:flex items-center gap-2 text-xs">
               <span className="text-slate-400">Quick Demo Login:</span>
               <button
                 onClick={() => quickLogin('citizen@nordex.in')}
-                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 rounded-lg font-medium"
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-1.5 rounded-lg font-medium transition"
               >
                 Citizen Account
               </button>
               <button
                 onClick={() => quickLogin('ngo@nordex.in')}
-                className="bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 rounded-lg font-medium"
+                className="bg-emerald-700 hover:bg-emerald-600 shadow-md shadow-emerald-950/60 px-3.5 py-1.5 rounded-lg font-medium transition"
               >
                 ASDMA NGO Command
               </button>
@@ -259,28 +339,204 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Split Workspace: Interactive Map + Real-Time Sidebar */}
-      <main className="flex-1 flex overflow-hidden">
-        <div className="flex-1 relative">
+      {/* Responsive 2x2 (Mobile) / 4-Column (Desktop) KPI Strip */}
+      <section className="bg-slate-950 border-b border-slate-800/90 px-3.5 sm:px-6 py-3 sm:py-4 grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
+        {/* Card 1: People Served On Time */}
+        <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-semibold truncate">
+              <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate">Served On Time</span>
+            </div>
+            <div className="flex items-baseline gap-1 mt-1">
+              <span className="text-base sm:text-xl font-extrabold text-emerald-400">
+                {peopleServedOnTime}
+              </span>
+              <span className="text-[11px] sm:text-xs text-slate-500">
+                / {totalAffectedVerified}
+              </span>
+            </div>
+          </div>
+          <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-300 font-bold text-[11px] sm:text-xs shrink-0">
+            {coveragePct}%
+          </div>
+        </div>
+
+        {/* Card 2: On-Time SLA Rate */}
+        <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3">
+          <div className="flex items-center justify-between gap-1">
+            <span className="flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-semibold truncate">
+              <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="truncate">SLA Rate</span>
+            </span>
+            <span className="text-[11px] sm:text-xs font-bold text-sky-300 shrink-0">
+              {resolvedIncidents.length > 0
+                ? `${onTimeRate}% (${onTimeResolved.length}/${resolvedIncidents.length})`
+                : '0%'}
+            </span>
+          </div>
+          <div className="w-full h-1.5 sm:h-2 bg-slate-800 rounded-full overflow-hidden mt-2.5">
+            <div
+              className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 rounded-full transition-all duration-500"
+              style={{ width: `${onTimeRate}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Card 3: Response Pipeline */}
+        <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-semibold truncate">
+              <Activity className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">Pipeline</span>
+            </div>
+            <div className="flex items-center gap-1.5 sm:gap-2.5 mt-1 text-[11px] sm:text-xs font-semibold">
+              <span className="text-amber-300">{awaitingCount} Open</span>
+              <span className="text-slate-600">•</span>
+              <span className="text-emerald-300">{activeOpsCount} Active</span>
+            </div>
+          </div>
+          <span className="text-[10px] sm:text-xs font-bold px-2 py-1 rounded-lg bg-sky-500/10 text-sky-300 border border-sky-500/20 shrink-0">
+            {verifiedIncidents.length}
+          </span>
+        </div>
+
+        {/* Card 4: Top Flood Requirements */}
+        <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3">
+          <div className="flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-1 truncate">
+            <Package className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+            <span className="truncate">Top Needs</span>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {topNeeds.length > 0 ? (
+              topNeeds.slice(0, 2).map(([need, count]) => (
+                <span
+                  key={need}
+                  className="bg-slate-800/90 border border-slate-700/80 text-slate-200 px-1.5 py-0.5 rounded text-[10px] font-medium truncate max-w-full"
+                >
+                  {need} · {count}
+                </span>
+              ))
+            ) : (
+              <span className="text-slate-500 text-[11px]">Water, Rations, Kits</span>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Mobile Map / Feed View Switcher */}
+      <div className="lg:hidden px-3.5 pt-3">
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-900 border border-slate-800 p-1 rounded-xl text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setMobileTab('map')}
+            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg transition ${mobileTab === 'map'
+                ? 'bg-sky-600 text-white shadow'
+                : 'text-slate-400 hover:text-slate-200'
+              }`}
+          >
+            <MapIcon className="w-3.5 h-3.5" />
+            Flood Map
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('feed')}
+            className={`flex items-center justify-center gap-1.5 py-2 rounded-lg transition ${mobileTab === 'feed'
+                ? 'bg-sky-600 text-white shadow'
+                : 'text-slate-400 hover:text-slate-200'
+              }`}
+          >
+            <ListFilter className="w-3.5 h-3.5" />
+            Incident Feed ({verifiedIncidents.length})
+          </button>
+        </div>
+      </div>
+
+      {/* Main Workspace: Responsive Map + Feed */}
+      <main className="p-3.5 sm:p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+        <div
+          className={`${mobileTab === 'map' ? 'block' : 'hidden lg:block'
+            } lg:col-span-7 xl:col-span-8 h-[62vh] sm:h-[68vh] lg:h-[72vh] min-h-[420px] lg:min-h-[540px] relative rounded-2xl overflow-hidden border border-slate-800 shadow-2xl`}
+        >
           <FloodMap
             hazardZones={hazardZones}
             incidents={incidents}
             selectedCoords={selectedCoords}
+            focusedIncident={focusedIncident}
             onSelectLocation={setSelectedCoords}
           />
-          <div className="absolute bottom-4 left-4 z-20 bg-slate-900/90 backdrop-blur border border-slate-700 px-3.5 py-2 rounded-lg text-xs text-slate-300 shadow-lg">
-            Click anywhere on the map (or click <strong>Use My GPS</strong>) to drop a pin, then click <strong>Report Incident</strong>.
+          {/* Helper Tip hidden on narrow phones so Status Legend never overlaps */}
+          <div className="hidden sm:block absolute bottom-6 left-4 z-[1000] max-w-[320px] bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-3.5 py-2 rounded-xl text-xs text-slate-300 shadow-xl">
+            Click anywhere on the map (or <strong>Use My GPS</strong>) to drop a pin, then click{' '}
+            <strong>Report Incident</strong>.
           </div>
         </div>
 
-        <IncidentSidebar
-          incidents={incidents}
-          user={user}
-          onDispatched={(updated) =>
-            setIncidents((prev) => prev.map((i) => (i._id === updated._id ? updated : i)))
-          }
-        />
+        <div
+          className={`${mobileTab === 'feed' ? 'block' : 'hidden lg:block'
+            } lg:col-span-5 xl:col-span-4 lg:h-[72vh] lg:min-h-[540px]`}
+        >
+          <IncidentSidebar
+            incidents={incidents}
+            user={user}
+            focusedIncidentId={focusedIncident?._id}
+            onSelectIncident={(inc) => {
+              setFocusedIncident({ ...inc });
+              setMobileTab('map');
+            }}
+            onDispatched={(updated) =>
+              setIncidents((prev) => prev.map((i) => (i._id === updated._id ? updated : i)))
+            }
+            onDeleted={(deletedId) => {
+              setIncidents((prev) => prev.filter((i) => i._id !== deletedId));
+              setFocusedIncident((prev) => (prev?._id === deletedId ? null : prev));
+            }}
+          />
+        </div>
       </main>
+
+      {/* Mobile Bottom Thumb-Zone Action Bar */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-[1200] bg-slate-900/95 backdrop-blur-lg border-t border-slate-800 px-3.5 py-2.5 shadow-2xl">
+        {user ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={handleUseMyLocation}
+              disabled={locating}
+              className="flex items-center justify-center gap-1.5 bg-slate-800 active:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-bold py-2.5 rounded-xl transition"
+            >
+              <LocateFixed className="w-4 h-4" />
+              {locating ? 'Locating...' : selectedCoords ? 'GPS Locked ✓' : 'Use My GPS'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenReportModal}
+              className="flex items-center justify-center gap-1.5 bg-sky-600 active:bg-sky-500 text-white text-xs font-bold py-2.5 rounded-xl shadow-lg shadow-sky-950/60 transition"
+            >
+              <PlusCircle className="w-4 h-4" />
+              Report Flood
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <button
+              type="button"
+              onClick={() => quickLogin('citizen@nordex.in')}
+              className="bg-slate-800 active:bg-slate-700 border border-slate-700 py-2.5 rounded-xl font-bold text-slate-100"
+            >
+              Citizen Login
+            </button>
+            <button
+              type="button"
+              onClick={() => quickLogin('ngo@nordex.in')}
+              className="bg-emerald-700 active:bg-emerald-600 py-2.5 rounded-xl font-bold text-white"
+            >
+              ASDMA NGO Login
+            </button>
+          </div>
+        )}
+      </div>
 
       {showModal && (
         <ReportModal

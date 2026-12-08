@@ -14,7 +14,17 @@ const incidentSchema = new mongoose.Schema(
             enum: ['flood', 'landslide', 'road_blockage', 'medical_emergency', 'infrastructure'],
             default: 'flood',
         },
-        // GeoJSON Point for $near and $geoWithin spatial queries
+        estimatedAffectedCount: {
+            type: Number,
+            min: 1,
+            default: 10,
+        },
+        actualPeopleServed: {
+            type: Number,
+            min: 0,
+            default: null,
+        },
+        requestedNeeds: [{ type: String }],
         location: {
             type: {
                 type: String,
@@ -31,20 +41,19 @@ const incidentSchema = new mongoose.Schema(
         imageUrl: { type: String, required: true },
         imageFileId: { type: String, default: '' },
 
-        // AI Verification & Risk Metadata
         aiVerification: {
             isVerified: { type: Boolean, default: false },
-            confidenceScore: { type: Number, default: 0 }, // 0 to 100
+            confidenceScore: { type: Number, default: 0 },
             severityLevel: { type: Number, min: 1, max: 5, default: 1 },
             aiSummary: { type: String, default: '' },
             emergencyGuidance: { type: String, default: '' },
             isDuplicate: { type: Boolean, default: false },
         },
 
-        // NGO Resource Dispatch Status
+        // NGO Resource Dispatch & Two-Sided SLA Fulfillment Tracking
         status: {
             type: String,
-            enum: ['pending', 'verified', 'dispatched', 'resolved', 'rejected'],
+            enum: ['pending', 'verified', 'dispatched', 'delivered', 'resolved', 'rejected'],
             default: 'pending',
         },
         assignedNgo: {
@@ -52,12 +61,25 @@ const incidentSchema = new mongoose.Schema(
             ref: 'User',
             default: null,
         },
-        dispatchedResources: [{ type: String }], // e.g., ["Rescue Boat", "Medical Kit"]
+        dispatchedResources: [{ type: String }],
+        allocatedResources: [
+            {
+                name: { type: String, required: true },
+                quantity: { type: Number, min: 1, default: 1 },
+            },
+        ],
+        dispatchedAt: { type: Date, default: null },
+        estimatedFulfillmentMinutes: { type: Number, min: 5, default: 90 },
+        targetFulfillmentAt: { type: Date, default: null },
+        deliveredAt: { type: Date, default: null },
+        resolvedAt: { type: Date, default: null },
+        onTimeFulfillment: { type: Boolean, default: null },
+        citizenConfirmed: { type: Boolean, default: false },
+        citizenConfirmedAt: { type: Date, default: null },
     },
     { timestamps: true }
 );
 
-// Required 2dsphere index for spatial queries ($near, $geoWithin)
 incidentSchema.index({ location: '2dsphere' });
 
 export default mongoose.model('Incident', incidentSchema);
