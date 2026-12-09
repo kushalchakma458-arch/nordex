@@ -1,18 +1,18 @@
-Replace the contents of `D:\nordex\README.md` with the complete updated documentation below, which now includes the full **Frontend & Backend Package Breakdown**, step-by-step **MongoDB Atlas Configuration**, and **ImageKit CDN Setup**:
 
-```markdown
 # NORDEX — Crowdsourced Flood Reporting & Relief Coordination Platform
 
-**NORDEX** is a real-time, mobile-first disaster response and flood relief coordination platform built for **Assam, India**. It connects citizens on the ground with NGO/ASDMA command staff through geotagged incident reporting, spatial flood hazard zonation, AI image verification, offline queueing, and SLA-tracked resource dispatch.
+**NORDEX** is a real-time, mobile-first flood response and relief coordination platform built for **Assam, India**. It connects citizens on the ground with NGO/ASDMA command staff through geotagged flood reporting, spatial hazard zonation, ASDMA/NDRF relief hub routing, multimodal AI verification, offline IndexedDB queueing, and two-sided SLA tracking.
 
 ---
 
 ## Core Features
 
-- **Geospatial Flood Mapping (Leaflet + MongoDB `2dsphere`):** Interactive dark/street tactical map displaying Assam flood hazard polygons (`$geoIntersects`), live severity-coded incident pins, and 300m duplicate cluster alerts (`$near`).
+- **Geospatial Flood Mapping (Leaflet + MongoDB `2dsphere`):** Interactive light street / dark tactical map displaying Assam flood hazard polygons (`$geoIntersects`), severity-coded flood pins, 300m duplicate cluster alerts (`$near`), and **ASDMA / NDRF Relief Staging Hubs (`H`)** with live boat, medical kit, ration, and water stock popups.
+- **Nearest-Hub Geospatial Routing (`$near`):** Calculates the closest relief staging depot with available resources for any verified flood incident and renders a live dispatch vector line with distance (`km`) directly on the map.
 - **Multimodal AI Incident Verification (Gemini 2.5 Flash + EXIF Check):** Automatically validates uploaded flood photos, filters out fake or irrelevant images into an **AI Rejected** queue, assigns a severity score (`1–5`), and generates emergency guidance.
-- **Real-Time Multi-Client Sync (Socket.io):** Broadcasts new reports, NGO resource dispatches, citizen delivery confirmations, and record deletions instantaneously across all connected devices.
-- **NGO Resource Allocation & SLA Tracking:** Enables ASDMA/NGO coordinators to dispatch custom relief units (NDRF boats, medical kits, rations, dewatering pumps) with target fulfillment ETAs and tracks live KPIs (**People Served On Time**, **SLA Rate**, **Pipeline**, and **Top Needs**).
+- **Community Ground Confirmations (`+1` Upvotes):** Allows citizens on the ground to confirm active flood incidents without creating duplicate pins, automatically escalating severity when 3 or more confirmations are reached.
+- **Bilingual Reporting (`English` / `অসমীয়া`) & Live Weather:** Features a fixed command navbar with an instant English/Assamese language switcher for flood reporting (`River Overflow`, `Flash Flood`, `Urban Waterlogging`, `Embankment Breach`, `Stranded / Boat Rescue`) and live Guwahati precipitation/temperature telemetry via Open-Meteo.
+- **NGO Resource Allocation, SLA Tracking & SitRep CSV Export:** Enables ASDMA/NGO coordinators to dispatch custom relief units with target fulfillment ETAs, tracks live KPIs (**Served On Time**, **SLA Rate**, **Pipeline**, and **Top Needs**), and exports timestamped Situation Report (`SitRep`) CSV files.
 - **Mobile-First & Offline Resilient (IndexedDB):** Includes a thumb-friendly mobile bottom action bar, direct rear-camera capture plus gallery upload, client-side image compression, and an IndexedDB offline queue that automatically syncs pending reports when connectivity returns.
 
 ---
@@ -30,7 +30,7 @@ All dependencies are listed in `client/package.json` and `server/package.json` a
 ### Backend (`server/`)
 - **Server & Database:** `express`, `mongoose`, `cors`, `dotenv`
 - **Real-Time WebSockets:** `socket.io`
-- **Authentication & Security:** `jsonwebtoken`, `bcryptjs`
+- **Authentication & Security:** `jsonwebtoken`, `bcryptjs`, `express-rate-limit`
 - **File Upload & Image Metadata:** `multer`, `exifr` / `exif-parser` (for EXIF metadata verification)
 - **Cloud & AI Integrations:** `@google/genai` (Gemini 2.5 Flash), `imagekit`
 - **Dev Tools:** `nodemon`
@@ -51,12 +51,12 @@ Before running the app locally, configure the following three external services:
    - Click **Allow Access from Anywhere** (`0.0.0.0/0`) for local/mobile testing, or add your current IP address.
 4. **Get Your Connection String (`MONGO_URI`):**
    - Go to **Deployment → Database → Connect → Drivers**.
-   - Copy the Node.js connection string, replace `<password>` with your database user's password, and append your database name (e.g., `/nordex`):
+   - Copy the Node.js connection string, replace `<password>` with your database user's password, and append your database name (`/nordex`):
      ```env
      MONGO_URI=mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/nordex?retryWrites=true&w=majority
      ```
 5. **Geospatial Indexing:**
-   - Mongoose automatically builds the `2dsphere` index on the `Incident` and `HazardZone` GeoJSON `location`/`geometry` fields when the server starts (`autoIndex: true`). Ensure your `location` documents store coordinates in `[longitude, latitude]` order.
+   - Mongoose automatically builds `2dsphere` indexes on the `Incident`, `HazardZone`, and `ReliefCenter` GeoJSON `location`/`geometry` fields when the server starts (`autoIndex: true`). All coordinates follow GeoJSON `[longitude, latitude]` order.
 
 ### 2. ImageKit CDN Setup
 1. Sign up for a free account at [ImageKit.io](https://imagekit.io/).
@@ -115,7 +115,7 @@ npm install
 
 ### 4. Seed Demo Accounts & Assam Flood Hazard Zones
 
-Run the seed script once to populate the demo Citizen & NGO accounts along with the Guwahati/Assam flood hazard polygons:
+Run the seed script once to populate the demo Citizen & NGO accounts along with the Guwahati/Assam flood hazard polygons (ASDMA/NDRF Relief Staging Hubs auto-seed on first API load):
 
 ```bash
 cd server
@@ -149,6 +149,23 @@ npm run dev
 
 ---
 
+## API Overview
+
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/login` | Public | Authenticate user and return JWT |
+| `GET` | `/api/incidents` | Public | Fetch all incidents (supports `?lng=&lat=&radius=`) |
+| `GET` | `/api/incidents/hazard-zones` | Public | Fetch Assam flood hazard polygons |
+| `GET` | `/api/incidents/relief-centers` | Public | Fetch active ASDMA/NDRF staging depots |
+| `GET` | `/api/incidents/:id/nearest-depot` | Auth | Find closest relief depot (`$near`) and distance |
+| `POST` | `/api/incidents` | Auth (Rate-Limited) | Submit geotagged flood report + photo for Gemini AI verification |
+| `PATCH` | `/api/incidents/:id/upvote` | Auth | Toggle citizen ground confirmation (`+1` & severity escalation) |
+| `PATCH` | `/api/incidents/:id/dispatch` | NGO / Admin | Allocate relief units, target ETA, or update delivery status |
+| `PATCH` | `/api/incidents/:id/confirm-delivery` | Reporter / Admin | Confirm aid receipt on ground and calculate SLA fulfillment |
+| `DELETE` | `/api/incidents/:id` | Reporter / NGO / Admin | Delete incident and broadcast removal via Socket.io |
+
+---
+
 ## How to Test the Workflow
 
 ### 1. Quick Demo Accounts
@@ -157,15 +174,15 @@ Use the one-click login buttons in the top navbar (desktop) or bottom bar (mobil
 
 | Role | Email | Password | Capabilities |
 | --- | --- | --- | --- |
-| **Citizen** | `citizen@nordex.in` | `password123` | Drop GPS pins, upload flood photos, confirm aid receipt, delete own reports |
-| **ASDMA / NGO Command** | `ngo@nordex.in` | `password123` | Dispatch rescue units & ETAs, mark aid delivered, force-close/delete incidents |
+| **Citizen** | `citizen@nordex.in` | `password123` | Drop GPS pins, report floods (`EN`/`অসমীয়া`), upvote on ground, confirm aid receipt |
+| **ASDMA / NGO Command** | `ngo@nordex.in` | `password123` | Locate nearest relief hubs, dispatch rescue units & ETAs, mark delivered, export SitRep |
 
-### 2. End-to-End Incident & SLA Lifecycle Test
+### 2. End-to-End Incident, Hub Routing & SLA Lifecycle Test
 
-1. **Report as Citizen:** Log in as **Citizen Account**, click **Use My GPS** (or tap anywhere on the map) to drop a pin, then click **Report Incident** / **Report Flood**. Capture or upload a flood photo and submit—Gemini AI will verify the image and plot it on the map.
+1. **Report as Citizen:** Log in as **Citizen Account**, click **Use My GPS** (or tap anywhere on the map) to drop a pin, select a flood type, and attach a flood photo—Gemini AI will verify the image and plot it on the map.
 2. **Test AI Spam Filter:** Submit a non-flood image (e.g., a selfie or indoor object) to verify that the AI blocks it and places it under the **AI Rejected** tab.
-3. **Dispatch as NGO:** Switch to **ASDMA NGO Command**, open the verified incident in the **Live Incident Feed**, click **Dispatch Rescue**, select resource quantities + target ETA, and confirm.
-4. **Deliver & Confirm Receipt:** Click **Mark Delivered** as NGO, then switch back to the **Citizen** account and click **Confirm Aid Received** with the number of people served to update the live **SLA Rate** and **Served On Time** KPI cards.
+3. **Ground Confirmation & Nearest Hub:** Click **Confirm on Ground** on an active report to verify community upvoting, then click **Nearest Hub** to locate the closest staging depot and plot its dispatch vector on the map.
+4. **Dispatch & Confirm Receipt:** Switch to **ASDMA NGO Command**, click **Dispatch Rescue** with unit quantities and target ETA, mark the incident **Delivered**, and switch back to **Citizen** to click **Confirm Aid Received** and update the live **SLA Rate** and **SitRep** CSV export.
 
 ### 3. Mobile & Offline Queue Test
 
@@ -180,12 +197,12 @@ Use the one-click login buttons in the top navbar (desktop) or bottom bar (mobil
 
 ### Commit & Push to GitHub
 
-After pasting and saving `D:\nordex\README.md`, run these commands in PowerShell:
+After saving `D:\nordex\README.md`, push it to `main`:
 
 ```powershell
 cd D:\nordex
 git add README.md
-git commit -m "docs: add package list, MongoDB Atlas, and ImageKit setup instructions to README"
-git push
+git commit -m "docs: update README with relief hubs, nearest-depot API, bilingual UI, and SitRep export"
+git push origin main
 
 ```
