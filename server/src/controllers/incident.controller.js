@@ -1,3 +1,5 @@
+import { GoogleGenAI } from '@google/genai';
+import ReliefCenter from '../models/ReliefCenter.js';
 import Incident from '../models/Incident.js';
 import HazardZone from '../models/HazardZone.js';
 import { uploadToImageKit } from '../services/storage.service.js';
@@ -10,6 +12,44 @@ const COMMON_FLOOD_NEEDS = [
     'Medical & ORS Kit',
     'Tarpaulin & Shelter',
 ];
+
+const DEFAULT_GUWAHATI_DEPOTS = [
+    {
+        name: 'ASDMA Central Staging Depot — Dispur',
+        district: 'Kamrup Metro',
+        address: 'Assam Secretariat Complex, Dispur, Guwahati',
+        contactPhone: '+91-361-2237219',
+        location: { type: 'Point', coordinates: [91.7901, 26.1425] },
+        inventory: { rescueBoats: 6, medicalKits: 120, rationPacks: 500, waterLiters: 2500 },
+    },
+    {
+        name: 'NDRF Riverfront Boat Base — Pandu Port',
+        district: 'Kamrup Metro',
+        address: 'Pandu Port Ghat, Jalukbari, Guwahati',
+        contactPhone: '+91-361-2570108',
+        location: { type: 'Point', coordinates: [91.6783, 26.1708] },
+        inventory: { rescueBoats: 10, medicalKits: 60, rationPacks: 300, waterLiters: 1500 },
+    },
+    {
+        name: 'North-East Relief & Medical Hub — Chandmari',
+        district: 'Kamrup Metro',
+        address: 'AEI Field Staging Camp, Chandmari, Guwahati',
+        contactPhone: '+91-361-2661402',
+        location: { type: 'Point', coordinates: [91.7729, 26.1854] },
+        inventory: { rescueBoats: 3, medicalKits: 150, rationPacks: 450, waterLiters: 2000 },
+    },
+];
+
+function haversineKm([lng1, lat1], [lng2, lat2]) {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
+}
 
 function parseNeedsField(rawNeeds, category) {
     if (Array.isArray(rawNeeds)) {
@@ -147,6 +187,7 @@ export const createIncident = async (req, res) => {
                 isVerified: aiResult.isVerified,
                 confidenceScore: aiResult.confidenceScore,
                 severityLevel: aiResult.severityLevel,
+                waterDepthEstimate: aiResult.waterDepthEstimate || 'Unknown',
                 aiSummary: aiResult.aiSummary,
                 emergencyGuidance: aiResult.emergencyGuidance,
                 isDuplicate: Boolean(nearbyIncident),
@@ -202,6 +243,126 @@ export const getHazardZones = async (req, res) => {
         res.json(zones);
     } catch (error) {
         res.status(500).json({ message: error.message });
+    }
+};
+
+// GET /api/incidents/relief-centers - Fetch active ASDMA/NGO staging depots
+export const getReliefCenters = async (req, res) => {
+    try {
+        let centers = await ReliefCenter.find({ isActive: true });
+        if (centers.length === 0) {
+            centers = await ReliefCenter.insertMany(DEFAULT_GUWAHATI_DEPOTS);
+        }
+        res.json(centers);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// GET /api/incidents/:id/nearest-depot - Geospatial $near query for closest relief base
+export const getNearestDepot = async (req, res) => {
+    try {
+        const incident = await Incident.findById(req.params.id);
+        if (!incident) {
+            return res.status(404).json({ message: 'Incident not found' });
+        }
+
+        const count = await ReliefCenter.countDocuments({ isActive: true });
+        if (count === 0) {
+            await ReliefCenter.insertMany(DEFAULT_GUWAHATI_DEPOTS);
+        }
+
+        const nearest = await ReliefCenter.findOne({
+            isActive: true,
+            location: {
+                $near: {
+                    $geometry: incident.location,
+                },
+            },
+        });
+
+        if (!nearest) {
+            return res.status(404).json({ message: 'No active relief centers available' });
+        }
+
+        const distanceKm = haversineKm(incident.location.coordinates, nearest.location.coordinates);
+        res.json({ depot: nearest, distanceKm });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// PATCH /api/incidents/:id/upvote - Citizen ground-confirmation upvote
+export const upvoteIncident = async (req, res) => {
+    try {
+        const incident = await Incident.findById(req.params.id);
+        if (!incident) {
+            return res.status(404).json({ message: 'Incident not found' });
+        }
+
+        const userId = String(req.user._id);
+        const alreadyConfirmed = incident.confirmedBy.some((id) => String(id) === userId);
+
+        if (alreadyConfirmed) {
+            incident.confirmedBy = incident.confirmedBy.filter((id) => String(id) !== userId);
+        } else {
+            incident.confirmedBy.push(req.user._id);
+            if (incident.confirmedBy.length >= 3 && incident.aiVerification.severityLevel < 5) {
+                incident.aiVerification.severityLevel += 1;
+            }
+        }
+
+        await incident.save();
+
+        const updated = await Incident.findById(incident._id)
+            .populate('reportedBy', 'name email')
+            .populate('assignedNgo', 'name organization');
+
+        req.io.emit('incident:updated', updated);
+        res.json(updated);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// POST /api/incidents/analyze-preview - Gemini AI auto-fills report fields from photo
+export const analyzePreviewImage = async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ message: 'Image file is required' });
+        }
+
+        const lang = req.body.language === 'as' ? 'Assamese' : 'English';
+        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+        const prompt = `Analyze this disaster/flood image from Assam, India. Return ONLY valid JSON (no markdown fences) with these exact keys:
+{
+  "title": "short descriptive incident headline in ${lang}",
+  "category": "one of: flood, landslide, road_blockage, medical_emergency, infrastructure",
+  "estimatedAffectedCount": 25,
+  "waterDepthEstimate": "e.g., Ankle-deep (~0.5 ft), Knee-deep (~1.5 ft), Waist-deep (~3 ft), or N/A",
+  "suggestedNeeds": ["array of 2-3 items from: Safe Drinking Water, Dry Rations & Food, Medical & ORS Kit, Tarpaulin & Shelter, Rescue Boat / Dewatering"],
+  "description": "2-sentence situational assessment in ${lang}"
+}`;
+
+        const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: [
+                {
+                    inlineData: {
+                        mimeType: req.file.mimetype,
+                        data: req.file.buffer.toString('base64'),
+                    },
+                },
+                prompt,
+            ],
+        });
+
+        const rawText = (response.text || '').replace(/```json|```/g, '').trim();
+        const parsed = JSON.parse(rawText);
+        res.json(parsed);
+    } catch (error) {
+        res.status(500).json({ message: 'AI preview analysis failed', error: error.message });
     }
 };
 

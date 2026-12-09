@@ -13,6 +13,8 @@ import {
     Navigation,
     Trash2,
     X,
+    ThumbsUp,
+    Warehouse,
 } from 'lucide-react';
 import api from '../api/axios';
 
@@ -59,6 +61,7 @@ export default function IncidentSidebar({
     onSelectIncident,
     onDispatched,
     onDeleted,
+    onShowDispatchRoute,
 }) {
     const [filter, setFilter] = useState('verified'); // 'verified' | 'rejected'
     const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'verified' | 'active' | 'resolved'
@@ -73,6 +76,8 @@ export default function IncidentSidebar({
     const [customResource, setCustomResource] = useState('');
     const [etaMinutes, setEtaMinutes] = useState(60);
     const [submittingId, setSubmittingId] = useState(null);
+    const [nearestDepotMap, setNearestDepotMap] = useState({});
+    const [loadingDepotId, setLoadingDepotId] = useState(null);
 
     const verifiedList = incidents.filter((inc) => inc.status !== 'rejected');
     const rejectedList = incidents.filter((inc) => inc.status === 'rejected');
@@ -101,6 +106,49 @@ export default function IncidentSidebar({
     });
 
     const isNgoOrAdmin = user?.role === 'ngo' || user?.role === 'admin';
+
+    const handleUpvote = async (inc) => {
+        if (!user) {
+            alert('Please log in to confirm incidents on the ground.');
+            return;
+        }
+        setSubmittingId(inc._id);
+        try {
+            const { data } = await api.patch(`/incidents/${inc._id}/upvote`);
+            onDispatched(data);
+        } catch (err) {
+            alert(err.response?.data?.message || 'Failed to confirm incident');
+        } finally {
+            setSubmittingId(null);
+        }
+    };
+
+    const handleFindNearestDepot = async (inc) => {
+        if (!user) {
+            alert('Please log in to query nearest relief staging bases.');
+            return;
+        }
+        setLoadingDepotId(inc._id);
+        try {
+            const { data } = await api.get(`/incidents/${inc._id}/nearest-depot`);
+            setNearestDepotMap((prev) => ({ ...prev, [inc._id]: data }));
+            if (data?.depot?.location?.coordinates && inc.location?.coordinates) {
+                const [dLng, dLat] = data.depot.location.coordinates;
+                const [iLng, iLat] = inc.location.coordinates;
+                onShowDispatchRoute?.({
+                    incidentId: inc._id,
+                    depotName: data.depot.name,
+                    distanceKm: data.distanceKm,
+                    from: [dLat, dLng],
+                    to: [iLat, iLng],
+                });
+            }
+        } catch (err) {
+            alert(err.response?.data?.message || 'Failed to locate nearest depot');
+        } finally {
+            setLoadingDepotId(null);
+        }
+    };
 
     const openResourceSelector = (inc) => {
         setActiveDispatchId(inc._id);
@@ -329,6 +377,11 @@ export default function IncidentSidebar({
                     const isBusy = submittingId === inc._id;
                     const isFocused = focusedIncidentId === inc._id;
                     const slaInfo = formatFulfillmentStatus(inc);
+                    const depotInfo = nearestDepotMap[inc._id];
+
+                    const confirmers = inc.confirmedBy || [];
+                    const hasUpvoted =
+                        Boolean(user) && confirmers.some((id) => String(id) === String(user._id));
 
                     const reporterId = inc.reportedBy?._id || inc.reportedBy;
                     const isReporter =
@@ -429,6 +482,57 @@ export default function IncidentSidebar({
                                             {need}
                                         </span>
                                     ))}
+                                </div>
+                            )}
+
+                            {/* Community Ground Confirmation + Nearest Staging Depot Quick Bar */}
+                            {!isRejected && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                    <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => handleUpvote(inc)}
+                                        className={`flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-lg border transition ${hasUpvoted
+                                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                            : 'bg-slate-900/90 border-slate-700 text-slate-300 hover:border-amber-500/60'
+                                            }`}
+                                    >
+                                        <ThumbsUp className="w-3 h-3" />
+                                        <span>Confirm on Ground ({confirmers.length})</span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        disabled={loadingDepotId === inc._id}
+                                        onClick={() => handleFindNearestDepot(inc)}
+                                        className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/70 border border-indigo-500/40 text-indigo-200 transition"
+                                    >
+                                        <Warehouse className="w-3 h-3 text-indigo-400" />
+                                        <span>
+                                            {loadingDepotId === inc._id ? 'Locating Hub...' : 'Nearest Hub'}
+                                        </span>
+                                    </button>
+                                </div>
+                            )}
+
+                            {/* Nearest Depot Match Result Box */}
+                            {depotInfo?.depot && !isRejected && (
+                                <div className="bg-indigo-950/40 border border-indigo-500/40 rounded-lg p-2.5 text-[11px] space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-semibold text-indigo-200 truncate">
+                                            {depotInfo.depot.name}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold shrink-0">
+                                            {depotInfo.distanceKm} km away
+                                        </span>
+                                    </div>
+                                    <div className="text-slate-300 flex flex-wrap gap-2 text-[10px]">
+                                        <span>🚤 {depotInfo.depot.inventory?.rescueBoats ?? 0} boats</span>
+                                        <span>•</span>
+                                        <span>🩺 {depotInfo.depot.inventory?.medicalKits ?? 0} kits</span>
+                                        <span>•</span>
+                                        <span>📦 {depotInfo.depot.inventory?.rationPacks ?? 0} rations</span>
+                                    </div>
                                 </div>
                             )}
 

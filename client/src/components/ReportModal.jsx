@@ -12,9 +12,47 @@ const COMMON_FLOOD_NEEDS = [
     'Rescue Boat / Dewatering',
 ];
 
-export default function ReportModal({ coords, onClose, onCreated }) {
+const FLOOD_CATEGORIES = [
+    { value: 'river_overflow', en: 'River Overflow / Flood', as: 'নৈৰ বানপানী / প্লাৱন' },
+    { value: 'flash_flood', en: 'Flash Flood', as: 'হঠাৎ অহা বান (Flash Flood)' },
+    { value: 'urban_waterlogging', en: 'Urban Waterlogging', as: 'নগৰীয়া কৃত্ৰিম বান' },
+    { value: 'embankment_breach', en: 'Embankment Breach', as: 'মথাউৰি ভঙা' },
+    { value: 'stranded_rescue', en: 'Stranded / Boat Rescue Needed', as: 'আৱদ্ধ লোক / নাও উদ্ধাৰ' },
+];
+
+const LABELS = {
+    en: {
+        modalTitle: 'Report Flood Incident',
+        titleLabel: 'Incident Title',
+        categoryLabel: 'Flood Type',
+        landmarkLabel: 'Landmark / Area',
+        affectedLabel: 'Est. People Affected',
+        needsLabel: 'Urgent Requirements Needed',
+        detailsLabel: 'Situation Details',
+        photoLabel: 'On-Ground Photo Proof',
+        takePhoto: 'Take Photo',
+        uploadFile: 'Upload File',
+        submit: 'Submit & Verify Report',
+    },
+    as: {
+        modalTitle: 'বানপানীৰ ঘটনাৰ খবৰ দিয়ক',
+        titleLabel: 'ঘটনাৰ শিৰোনাম',
+        categoryLabel: 'বানপানীৰ প্ৰকাৰ',
+        landmarkLabel: 'স্থান / এলেকা',
+        affectedLabel: 'আক্ৰান্ত লোকৰ সংখ্যা',
+        needsLabel: 'জৰুৰী প্ৰয়োজনীয় সামগ্ৰী',
+        detailsLabel: 'পৰিস্থিতিৰ বিৱৰণ',
+        photoLabel: 'স্থলভাগৰ ফটো প্ৰমাণ',
+        takePhoto: 'ফটো তোলক',
+        uploadFile: 'ফাইল আপলোড',
+        submit: 'দাখিল আৰু সত্যাপন কৰক',
+    },
+};
+
+export default function ReportModal({ coords, lang = 'en', onClose, onCreated }) {
+    const t = LABELS[lang] || LABELS.en;
     const [title, setTitle] = useState('');
-    const [category, setCategory] = useState('flood');
+    const [category, setCategory] = useState('river_overflow');
     const [description, setDescription] = useState('');
     const [addressText, setAddressText] = useState('');
     const [estimatedAffectedCount, setEstimatedAffectedCount] = useState(15);
@@ -118,11 +156,10 @@ export default function ReportModal({ coords, onClose, onCreated }) {
     return (
         <div className="fixed inset-0 z-[1300] bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
             <div className="bg-slate-900 border-t sm:border border-slate-700 rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[92vh] overflow-y-auto p-4 sm:p-5 text-slate-100 shadow-2xl">
-                {/* Mobile Bottom-Sheet Drag Handle */}
                 <div className="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-3 sm:hidden" />
 
                 <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-3.5">
-                    <h2 className="text-base sm:text-lg font-bold">Report Crisis Incident</h2>
+                    <h2 className="text-base sm:text-lg font-bold">{t.modalTitle}</h2>
                     <button
                         type="button"
                         onClick={onClose}
@@ -149,113 +186,9 @@ export default function ReportModal({ coords, onClose, onCreated }) {
                 <form onSubmit={handleSubmit} className="space-y-3.5 text-base sm:text-sm">
                     <div>
                         <label className="block text-slate-400 text-xs font-medium mb-1">
-                            Incident Title
+                            {t.photoLabel}
                         </label>
-                        <input
-                            type="text"
-                            required
-                            placeholder="e.g., Brahmaputra overflow near Fancy Bazar"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
-                        />
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                            <label className="block text-slate-400 text-xs font-medium mb-1">
-                                Category
-                            </label>
-                            <select
-                                value={category}
-                                onChange={(e) => setCategory(e.target.value)}
-                                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
-                            >
-                                <option value="flood">Flood / Waterlogging</option>
-                                <option value="landslide">Landslide</option>
-                                <option value="road_blockage">Road Blockage</option>
-                                <option value="medical_emergency">Medical Rescue</option>
-                                <option value="infrastructure">Infrastructure</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className="block text-slate-400 text-xs font-medium mb-1">
-                                Landmark / Area
-                            </label>
-                            <input
-                                type="text"
-                                placeholder="e.g., Uzan Bazar"
-                                value={addressText}
-                                onChange={(e) => setAddressText(e.target.value)}
-                                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
-                            />
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5 items-center">
-                        <div>
-                            <label className="block text-slate-400 text-xs font-medium mb-1">
-                                Est. People Affected
-                            </label>
-                            <input
-                                type="number"
-                                inputMode="numeric"
-                                min={1}
-                                max={10000}
-                                required
-                                value={estimatedAffectedCount}
-                                onChange={(e) => setEstimatedAffectedCount(e.target.value)}
-                                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
-                            />
-                        </div>
-                        <div className="text-[11px] text-slate-400 leading-snug pt-4">
-                            Used to prioritize boats, rations &amp; SLA reach.
-                        </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-slate-400 text-xs font-medium mb-1.5">
-                            Urgent Requirements Needed
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                            {COMMON_FLOOD_NEEDS.map((need) => {
-                                const selected = requestedNeeds.includes(need);
-                                return (
-                                    <button
-                                        key={need}
-                                        type="button"
-                                        onClick={() => toggleNeed(need)}
-                                        className={`text-xs px-2.5 py-1.5 rounded-lg border transition ${selected
-                                            ? 'bg-sky-700/40 border-sky-500 text-sky-200 font-medium'
-                                            : 'bg-slate-800/70 border-slate-700 text-slate-400 hover:text-slate-200'
-                                            }`}
-                                    >
-                                        {selected ? '✓ ' : '+ '}
-                                        {need}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    <div>
-                        <label className="block text-slate-400 text-xs font-medium mb-1">
-                            Situation Details
-                        </label>
-                        <textarea
-                            rows={2}
-                            required
-                            placeholder="Describe water level, stranded people, or blocked routes..."
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="block text-slate-400 text-xs font-medium mb-1">
-                            On-Ground Photo Proof
-                        </label>
                         {previewUrl ? (
                             <div className="relative rounded-xl overflow-hidden border border-slate-700 bg-slate-950">
                                 <img
@@ -281,7 +214,7 @@ export default function ReportModal({ coords, onClose, onCreated }) {
                                 <label className="flex items-center justify-center gap-1.5 border border-dashed border-slate-600 rounded-xl p-3 cursor-pointer hover:border-sky-400 active:bg-slate-800/70 bg-slate-800/40 transition">
                                     <Camera className="w-4 h-4 text-sky-400 shrink-0" />
                                     <span className="text-xs font-medium text-slate-200">
-                                        Take Photo
+                                        {t.takePhoto}
                                     </span>
                                     <input
                                         type="file"
@@ -297,7 +230,7 @@ export default function ReportModal({ coords, onClose, onCreated }) {
                                 <label className="flex items-center justify-center gap-1.5 border border-dashed border-slate-600 rounded-xl p-3 cursor-pointer hover:border-emerald-400 active:bg-slate-800/70 bg-slate-800/40 transition">
                                     <ImagePlus className="w-4 h-4 text-emerald-400 shrink-0" />
                                     <span className="text-xs font-medium text-slate-200">
-                                        Upload File
+                                        {t.uploadFile}
                                     </span>
                                     <input
                                         type="file"
@@ -312,6 +245,111 @@ export default function ReportModal({ coords, onClose, onCreated }) {
                         )}
                     </div>
 
+                    <div>
+                        <label className="block text-slate-400 text-xs font-medium mb-1">
+                            {t.titleLabel}
+                        </label>
+                        <input
+                            type="text"
+                            required
+                            placeholder="e.g., Brahmaputra overflow near Fancy Bazar"
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
+                            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
+                        />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label className="block text-slate-400 text-xs font-medium mb-1">
+                                {t.categoryLabel}
+                            </label>
+                            <select
+                                value={category}
+                                onChange={(e) => setCategory(e.target.value)}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
+                            >
+                                {FLOOD_CATEGORIES.map((cat) => (
+                                    <option key={cat.value} value={cat.value}>
+                                        {lang === 'as' ? cat.as : cat.en}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-slate-400 text-xs font-medium mb-1">
+                                {t.landmarkLabel}
+                            </label>
+                            <input
+                                type="text"
+                                placeholder="e.g., Uzan Bazar"
+                                value={addressText}
+                                onChange={(e) => setAddressText(e.target.value)}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 items-center">
+                        <div>
+                            <label className="block text-slate-400 text-xs font-medium mb-1">
+                                {t.affectedLabel}
+                            </label>
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                max={10000}
+                                required
+                                value={estimatedAffectedCount}
+                                onChange={(e) => setEstimatedAffectedCount(e.target.value)}
+                                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 sm:py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
+                            />
+                        </div>
+                        <div className="text-[11px] text-slate-400 leading-snug pt-4">
+                            Used to prioritize boats, rations &amp; SLA reach.
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-slate-400 text-xs font-medium mb-1.5">
+                            {t.needsLabel}
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                            {COMMON_FLOOD_NEEDS.map((need) => {
+                                const selected = requestedNeeds.includes(need);
+                                return (
+                                    <button
+                                        key={need}
+                                        type="button"
+                                        onClick={() => toggleNeed(need)}
+                                        className={`text-xs px-2.5 py-1.5 rounded-lg border transition ${selected
+                                            ? 'bg-sky-700/40 border-sky-500 text-sky-200 font-medium'
+                                            : 'bg-slate-800/70 border-slate-700 text-slate-400 hover:text-slate-200'
+                                            }`}
+                                    >
+                                        {selected ? '✓ ' : '+ '}
+                                        {need}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-slate-400 text-xs font-medium mb-1">
+                            {t.detailsLabel}
+                        </label>
+                        <textarea
+                            rows={2}
+                            required
+                            placeholder="Describe water level, stranded people, or blocked routes..."
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-base sm:text-sm focus:outline-none focus:border-sky-500"
+                        />
+                    </div>
+
                     <button
                         type="submit"
                         disabled={loading}
@@ -323,7 +361,7 @@ export default function ReportModal({ coords, onClose, onCreated }) {
                                 Compressing &amp; Verifying...
                             </>
                         ) : (
-                            'Submit & Verify Report'
+                            t.submit
                         )}
                     </button>
                 </form>

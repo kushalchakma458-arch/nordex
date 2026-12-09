@@ -11,8 +11,15 @@ const incidentSchema = new mongoose.Schema(
         description: { type: String, required: true },
         category: {
             type: String,
-            enum: ['flood', 'landslide', 'road_blockage', 'medical_emergency', 'infrastructure'],
-            default: 'flood',
+            enum: [
+                'flash_flood',
+                'river_overflow',
+                'urban_waterlogging',
+                'embankment_breach',
+                'stranded_rescue',
+                'flood',
+            ],
+            default: 'river_overflow',
         },
         estimatedAffectedCount: {
             type: Number,
@@ -25,6 +32,12 @@ const incidentSchema = new mongoose.Schema(
             default: null,
         },
         requestedNeeds: [{ type: String }],
+        confirmedBy: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'User',
+            },
+        ],
         location: {
             type: {
                 type: String,
@@ -45,6 +58,7 @@ const incidentSchema = new mongoose.Schema(
             isVerified: { type: Boolean, default: false },
             confidenceScore: { type: Number, default: 0 },
             severityLevel: { type: Number, min: 1, max: 5, default: 1 },
+            waterDepthEstimate: { type: String, default: 'Unknown' },
             aiSummary: { type: String, default: '' },
             emergencyGuidance: { type: String, default: '' },
             isDuplicate: { type: Boolean, default: false },

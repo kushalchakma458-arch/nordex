@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
-import { MapContainer, TileLayer, Polygon, Marker, Popup, Tooltip, useMap, useMapEvents } from 'react-leaflet';
-import { Layers, Eye, EyeOff } from 'lucide-react';
+import {
+    MapContainer,
+    TileLayer,
+    Polygon,
+    Marker,
+    Popup,
+    Tooltip,
+    Polyline,
+    useMap,
+    useMapEvents,
+} from 'react-leaflet';
+import { Layers, Eye, EyeOff, Warehouse } from 'lucide-react';
 import L from 'leaflet';
 
 const createPinIcon = (severity, status) => {
@@ -28,6 +38,14 @@ const createPinIcon = (severity, status) => {
     });
 };
 
+const createDepotIcon = () =>
+    L.divIcon({
+        className: 'depot-pin',
+        html: `<div style="background:#6366f1;width:22px;height:22px;border-radius:6px;border:2px solid #e0e7ff;box-shadow:0 0 12px rgba(99,102,241,0.85);display:flex;align-items:center;justify-content:center;color:#ffffff;font-weight:800;font-size:11px;">H</div>`,
+        iconSize: [22, 22],
+        iconAnchor: [11, 11],
+    });
+
 function MapClickSelector({ onSelectLocation }) {
     useMapEvents({
         click(e) {
@@ -37,8 +55,9 @@ function MapClickSelector({ onSelectLocation }) {
     return null;
 }
 
-function FlyToTarget({ coords, focusedIncident }) {
+function FlyToTarget({ coords, focusedIncident, activeDispatchRoute }) {
     const map = useMap();
+
     useEffect(() => {
         if (coords?.flyTo) {
             map.flyTo([coords.lat, coords.lng], 15, { duration: 1.1 });
@@ -52,18 +71,31 @@ function FlyToTarget({ coords, focusedIncident }) {
         }
     }, [focusedIncident, map]);
 
+    useEffect(() => {
+        if (activeDispatchRoute?.from && activeDispatchRoute?.to) {
+            const bounds = L.latLngBounds([
+                activeDispatchRoute.from,
+                activeDispatchRoute.to,
+            ]);
+            map.fitBounds(bounds, { padding: [70, 70], maxZoom: 14, duration: 1.0 });
+        }
+    }, [activeDispatchRoute, map]);
+
     return null;
 }
 
 export default function FloodMap({
     hazardZones,
     incidents,
+    reliefCenters = [],
+    activeDispatchRoute = null,
     selectedCoords,
     focusedIncident,
     onSelectLocation,
 }) {
-    const [darkTiles, setDarkTiles] = useState(true);
+    const [darkTiles, setDarkTiles] = useState(false);
     const [showZones, setShowZones] = useState(true);
+    const [showDepots, setShowDepots] = useState(true);
 
     const guwahatiCenter = [26.185, 91.75];
     const validIncidents = incidents.filter((inc) => inc.status !== 'rejected');
@@ -88,7 +120,11 @@ export default function FloodMap({
                     />
                 )}
                 <MapClickSelector onSelectLocation={onSelectLocation} />
-                <FlyToTarget coords={selectedCoords} focusedIncident={focusedIncident} />
+                <FlyToTarget
+                    coords={selectedCoords}
+                    focusedIncident={focusedIncident}
+                    activeDispatchRoute={activeDispatchRoute}
+                />
 
                 {/* Assam Flood Hazard Polygons */}
                 {showZones &&
@@ -131,6 +167,67 @@ export default function FloodMap({
                         );
                     })}
 
+                {/* Nearest-Depot Dispatch Vector Line */}
+                {activeDispatchRoute?.from && activeDispatchRoute?.to && (
+                    <Polyline
+                        positions={[activeDispatchRoute.from, activeDispatchRoute.to]}
+                        pathOptions={{
+                            color: '#0284c7',
+                            weight: 3.5,
+                            dashArray: '8, 8',
+                            opacity: 0.9,
+                        }}
+                    >
+                        <Tooltip permanent direction="center" className="!bg-slate-900/95 !text-sky-300 !border-sky-500/50 !text-[11px] !font-bold">
+                            {activeDispatchRoute.depotName} · {activeDispatchRoute.distanceKm} km
+                        </Tooltip>
+                    </Polyline>
+                )}
+
+                {/* ASDMA / NDRF Relief Staging Depots */}
+                {showDepots &&
+                    reliefCenters.map((center) => {
+                        const [lng, lat] = center.location.coordinates;
+                        return (
+                            <Marker
+                                key={center._id}
+                                position={[lat, lng]}
+                                icon={createDepotIcon()}
+                            >
+                                <Tooltip className="!bg-indigo-950 !text-indigo-200 !border-indigo-500/40 !text-xs">
+                                    {center.name}
+                                </Tooltip>
+                                <Popup maxWidth={260}>
+                                    <div className="space-y-1.5 text-xs text-slate-200">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 text-[10px] font-bold uppercase">
+                                                Relief Hub
+                                            </span>
+                                        </div>
+                                        <p className="font-bold text-sm text-white">{center.name}</p>
+                                        <p className="text-slate-400 text-[11px]">{center.address}</p>
+                                        {center.inventory && (
+                                            <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-700 text-[11px]">
+                                                <span className="bg-slate-800 px-2 py-1 rounded">
+                                                    🚤 Boats: <strong>{center.inventory.rescueBoats}</strong>
+                                                </span>
+                                                <span className="bg-slate-800 px-2 py-1 rounded">
+                                                    🩺 Med Kits: <strong>{center.inventory.medicalKits}</strong>
+                                                </span>
+                                                <span className="bg-slate-800 px-2 py-1 rounded">
+                                                    📦 Rations: <strong>{center.inventory.rationPacks}</strong>
+                                                </span>
+                                                <span className="bg-slate-800 px-2 py-1 rounded">
+                                                    💧 Water: <strong>{center.inventory.waterLiters}L</strong>
+                                                </span>
+                                            </div>
+                                        )}
+                                    </div>
+                                </Popup>
+                            </Marker>
+                        );
+                    })}
+
                 {/* Temporary Selected Pin */}
                 {selectedCoords && (
                     <Marker
@@ -156,6 +253,7 @@ export default function FloodMap({
                 {/* Verified Incidents */}
                 {validIncidents.map((inc) => {
                     const [lng, lat] = inc.location.coordinates;
+                    const confirmCount = inc.confirmedBy?.length || 0;
                     return (
                         <Marker
                             key={inc._id}
@@ -174,6 +272,19 @@ export default function FloodMap({
                                         <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-semibold shrink-0">
                                             Sev {inc.aiVerification?.severityLevel}/5
                                         </span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5 text-[10px]">
+                                        {inc.aiVerification?.waterDepthEstimate &&
+                                            inc.aiVerification.waterDepthEstimate !== 'Unknown' && (
+                                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold">
+                                                    Depth: {inc.aiVerification.waterDepthEstimate}
+                                                </span>
+                                            )}
+                                        {confirmCount > 0 && (
+                                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
+                                                ✓ {confirmCount} Ground Confirmations
+                                            </span>
+                                        )}
                                     </div>
                                     <p className="text-slate-300 leading-relaxed">
                                         {inc.aiVerification?.aiSummary}
@@ -194,11 +305,19 @@ export default function FloodMap({
             </MapContainer>
 
             {/* Top-Right Floating Map Controls */}
-            <div className="absolute top-3 right-3 z-[1000] flex items-center gap-2">
+            <div className="absolute top-3 right-3 z-[1000] flex flex-wrap justify-end items-center gap-1.5 sm:gap-2">
+                <button
+                    type="button"
+                    onClick={() => setShowDepots((prev) => !prev)}
+                    className="flex items-center gap-1.5 bg-slate-900/90 hover:bg-slate-800 backdrop-blur-md border border-slate-700/80 text-slate-200 text-xs font-medium px-2.5 sm:px-3 py-1.5 rounded-lg shadow-lg transition"
+                >
+                    <Warehouse className={`w-3.5 h-3.5 ${showDepots ? 'text-indigo-400' : 'text-slate-500'}`} />
+                    Depots
+                </button>
                 <button
                     type="button"
                     onClick={() => setShowZones((prev) => !prev)}
-                    className="flex items-center gap-1.5 bg-slate-900/90 hover:bg-slate-800 backdrop-blur-md border border-slate-700/80 text-slate-200 text-xs font-medium px-3 py-1.5 rounded-lg shadow-lg transition"
+                    className="flex items-center gap-1.5 bg-slate-900/90 hover:bg-slate-800 backdrop-blur-md border border-slate-700/80 text-slate-200 text-xs font-medium px-2.5 sm:px-3 py-1.5 rounded-lg shadow-lg transition"
                 >
                     {showZones ? <Eye className="w-3.5 h-3.5 text-rose-400" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400" />}
                     Hazard Zones
@@ -206,7 +325,7 @@ export default function FloodMap({
                 <button
                     type="button"
                     onClick={() => setDarkTiles((prev) => !prev)}
-                    className="flex items-center gap-1.5 bg-slate-900/90 hover:bg-slate-800 backdrop-blur-md border border-slate-700/80 text-slate-200 text-xs font-medium px-3 py-1.5 rounded-lg shadow-lg transition"
+                    className="flex items-center gap-1.5 bg-slate-900/90 hover:bg-slate-800 backdrop-blur-md border border-slate-700/80 text-slate-200 text-xs font-medium px-2.5 sm:px-3 py-1.5 rounded-lg shadow-lg transition"
                 >
                     <Layers className="w-3.5 h-3.5 text-sky-400" />
                     {darkTiles ? 'Dark Map' : 'Street Map'}
@@ -218,7 +337,7 @@ export default function FloodMap({
                 <div className="font-semibold text-slate-400 uppercase tracking-wider text-[9px]">
                     Status Legend
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                     <span className="flex items-center gap-1.5">
                         <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block" /> Critical
                     </span>
@@ -230,6 +349,9 @@ export default function FloodMap({
                     </span>
                     <span className="flex items-center gap-1.5">
                         <span className="w-2.5 h-2.5 rounded-full bg-teal-400 inline-block" /> Resolved
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-indigo-500 inline-block" /> Hub
                     </span>
                 </div>
             </div>

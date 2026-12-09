@@ -14,12 +14,16 @@ import {
   Package,
   Map as MapIcon,
   ListFilter,
+  Download,
+  CloudRain,
+  Languages,
 } from 'lucide-react';
 import api from './api/axios';
 import FloodMap from './components/FloodMap';
 import ReportModal from './components/ReportModal';
 import IncidentSidebar from './components/IncidentSidebar';
 import { flushIncidentQueue, getQueuedIncidents } from './utils/offlineQueue';
+import { downloadSitRepCSV } from './utils/exportSitRep';
 
 const socket = io();
 
@@ -29,15 +33,19 @@ export default function App() {
     return saved ? JSON.parse(saved) : null;
   });
   const [hazardZones, setHazardZones] = useState([]);
+  const [reliefCenters, setReliefCenters] = useState([]);
   const [incidents, setIncidents] = useState([]);
   const [selectedCoords, setSelectedCoords] = useState(null);
   const [focusedIncident, setFocusedIncident] = useState(null);
+  const [activeDispatchRoute, setActiveDispatchRoute] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [locating, setLocating] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [queuedCount, setQueuedCount] = useState(0);
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [mobileTab, setMobileTab] = useState('map'); // 'map' | 'feed'
+  const [lang, setLang] = useState('en'); // 'en' | 'as'
+  const [weather, setWeather] = useState(null);
 
   const refreshQueuedCount = useCallback(async () => {
     try {
@@ -82,15 +90,31 @@ export default function App() {
 
     const fetchInitialData = async () => {
       try {
-        const [zonesRes, incRes] = await Promise.all([
+        const [zonesRes, incRes, centersRes] = await Promise.all([
           api.get('/incidents/hazard-zones'),
           api.get('/incidents'),
+          api.get('/incidents/relief-centers'),
         ]);
         if (!active) return;
         setHazardZones(zonesRes.data);
         setIncidents(incRes.data);
+        setReliefCenters(centersRes.data);
       } catch (err) {
         console.error('Error loading geospatial data:', err);
+      }
+    };
+
+    const fetchGuwahatiWeather = async () => {
+      try {
+        const res = await fetch(
+          'https://api.open-meteo.com/v1/forecast?latitude=26.185&longitude=91.75&current=temperature_2m,precipitation,rain'
+        );
+        const data = await res.json();
+        if (active && data?.current) {
+          setWeather(data.current);
+        }
+      } catch {
+        // Ignore weather fetch failure when offline
       }
     };
 
@@ -108,6 +132,7 @@ export default function App() {
     };
 
     fetchInitialData();
+    fetchGuwahatiWeather();
     initOfflineQueue();
 
     const handleOnline = () => {
@@ -136,6 +161,7 @@ export default function App() {
     socket.on('incident:deleted', ({ id }) => {
       setIncidents((prev) => prev.filter((i) => i._id !== id));
       setFocusedIncident((prev) => (prev?._id === id ? null : prev));
+      setActiveDispatchRoute((prev) => (prev?.incidentId === id ? null : prev));
     });
 
     return () => {
@@ -239,9 +265,9 @@ export default function App() {
     .slice(0, 3);
 
   return (
-    <div className="min-h-screen w-full flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden pb-20 md:pb-0">
-      {/* Sticky Top Navbar */}
-      <header className="sticky top-0 z-[1100] bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3.5 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+    <div className="min-h-screen w-full flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden pt-14 sm:pt-16 pb-20 md:pb-0">
+      {/* Fixed Top Navbar */}
+      <header className="fixed top-0 inset-x-0 z-[1200] bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3.5 sm:px-6 py-2.5 flex items-center justify-between gap-2 shadow-lg">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
             <Radio className="w-4 h-4 text-sky-400 animate-pulse" />
@@ -254,6 +280,12 @@ export default function App() {
               <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-widest px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 shrink-0">
                 Live
               </span>
+              {weather && (
+                <span className="hidden lg:inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded bg-sky-950/90 text-sky-300 border border-sky-800/80">
+                  <CloudRain className="w-3 h-3 text-sky-400" />
+                  Guwahati {weather.temperature_2m}°C · {weather.precipitation}mm rain
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-400 truncate hidden sm:block">
               Assam Disaster &amp; Flood Relief Coordination
@@ -261,7 +293,29 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* English / Assamese Toggle */}
+          <button
+            type="button"
+            onClick={() => setLang((prev) => (prev === 'en' ? 'as' : 'en'))}
+            title="Switch reporting language (English / অসমীয়া)"
+            className="flex items-center gap-1 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold px-2 py-1.5 rounded-lg transition"
+          >
+            <Languages className="w-3.5 h-3.5 text-sky-400" />
+            <span>{lang === 'en' ? 'EN' : 'অসমীয়া'}</span>
+          </button>
+
+          {/* SitRep CSV Export */}
+          <button
+            type="button"
+            onClick={() => downloadSitRepCSV(verifiedIncidents)}
+            title="Download Situation Report (CSV)"
+            className="hidden sm:flex items-center gap-1 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg transition"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>SitRep</span>
+          </button>
+
           {!isOnline && (
             <div className="flex items-center gap-1 bg-amber-950/90 border border-amber-700 text-amber-300 text-[11px] font-semibold px-2 py-1.5 rounded-lg">
               <WifiOff className="w-3.5 h-3.5" />
@@ -283,11 +337,10 @@ export default function App() {
 
           {user ? (
             <>
-              {/* Desktop Primary Actions (moved to bottom thumb bar on mobile) */}
               <button
                 onClick={handleUseMyLocation}
                 disabled={locating}
-                className="hidden md:flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold px-3.5 py-2 rounded-lg transition"
+                className="hidden md:flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold px-3 py-2 rounded-lg transition"
               >
                 <LocateFixed className="w-4 h-4" />
                 {locating ? 'Locating...' : 'Use My GPS'}
@@ -295,7 +348,7 @@ export default function App() {
 
               <button
                 onClick={handleOpenReportModal}
-                className="hidden md:flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 shadow-lg shadow-sky-950/60 text-xs font-semibold px-4 py-2 rounded-lg transition"
+                className="hidden md:flex items-center gap-1.5 bg-sky-600 hover:bg-sky-500 shadow-lg shadow-sky-950/60 text-xs font-semibold px-3.5 py-2 rounded-lg transition"
               >
                 <PlusCircle className="w-4 h-4" />
                 Report Incident
@@ -324,13 +377,13 @@ export default function App() {
               <span className="text-slate-400">Quick Demo Login:</span>
               <button
                 onClick={() => quickLogin('citizen@nordex.in')}
-                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3.5 py-1.5 rounded-lg font-medium transition"
+                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 rounded-lg font-medium transition"
               >
                 Citizen Account
               </button>
               <button
                 onClick={() => quickLogin('ngo@nordex.in')}
-                className="bg-emerald-700 hover:bg-emerald-600 shadow-md shadow-emerald-950/60 px-3.5 py-1.5 rounded-lg font-medium transition"
+                className="bg-emerald-700 hover:bg-emerald-600 shadow-md shadow-emerald-950/60 px-3 py-1.5 rounded-lg font-medium transition"
               >
                 ASDMA NGO Command
               </button>
@@ -341,7 +394,6 @@ export default function App() {
 
       {/* Responsive 2x2 (Mobile) / 4-Column (Desktop) KPI Strip */}
       <section className="bg-slate-950 border-b border-slate-800/90 px-3.5 sm:px-6 py-3 sm:py-4 grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
-        {/* Card 1: People Served On Time */}
         <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-semibold truncate">
@@ -362,7 +414,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Card 2: On-Time SLA Rate */}
         <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3">
           <div className="flex items-center justify-between gap-1">
             <span className="flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-semibold truncate">
@@ -383,7 +434,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Card 3: Response Pipeline */}
         <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-semibold truncate">
@@ -401,7 +451,6 @@ export default function App() {
           </span>
         </div>
 
-        {/* Card 4: Top Flood Requirements */}
         <div className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 sm:px-4 py-2.5 sm:py-3">
           <div className="flex items-center gap-1 text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-1 truncate">
             <Package className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
@@ -431,8 +480,8 @@ export default function App() {
             type="button"
             onClick={() => setMobileTab('map')}
             className={`flex items-center justify-center gap-1.5 py-2 rounded-lg transition ${mobileTab === 'map'
-                ? 'bg-sky-600 text-white shadow'
-                : 'text-slate-400 hover:text-slate-200'
+              ? 'bg-sky-600 text-white shadow'
+              : 'text-slate-400 hover:text-slate-200'
               }`}
           >
             <MapIcon className="w-3.5 h-3.5" />
@@ -442,8 +491,8 @@ export default function App() {
             type="button"
             onClick={() => setMobileTab('feed')}
             className={`flex items-center justify-center gap-1.5 py-2 rounded-lg transition ${mobileTab === 'feed'
-                ? 'bg-sky-600 text-white shadow'
-                : 'text-slate-400 hover:text-slate-200'
+              ? 'bg-sky-600 text-white shadow'
+              : 'text-slate-400 hover:text-slate-200'
               }`}
           >
             <ListFilter className="w-3.5 h-3.5" />
@@ -461,12 +510,13 @@ export default function App() {
           <FloodMap
             hazardZones={hazardZones}
             incidents={incidents}
+            reliefCenters={reliefCenters}
+            activeDispatchRoute={activeDispatchRoute}
             selectedCoords={selectedCoords}
             focusedIncident={focusedIncident}
             onSelectLocation={setSelectedCoords}
           />
-          {/* Helper Tip hidden on narrow phones so Status Legend never overlaps */}
-          <div className="hidden sm:block absolute bottom-6 left-4 z-[1000] max-w-[320px] bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-3.5 py-2 rounded-xl text-xs text-slate-300 shadow-xl">
+          <div className="hidden xl:block absolute bottom-6 left-4 z-[1000] max-w-[300px] bg-slate-900/90 backdrop-blur-md border border-slate-700/80 px-3.5 py-2 rounded-xl text-xs text-slate-300 shadow-xl">
             Click anywhere on the map (or <strong>Use My GPS</strong>) to drop a pin, then click{' '}
             <strong>Report Incident</strong>.
           </div>
@@ -484,12 +534,17 @@ export default function App() {
               setFocusedIncident({ ...inc });
               setMobileTab('map');
             }}
+            onShowDispatchRoute={(route) => {
+              setActiveDispatchRoute(route);
+              setMobileTab('map');
+            }}
             onDispatched={(updated) =>
               setIncidents((prev) => prev.map((i) => (i._id === updated._id ? updated : i)))
             }
             onDeleted={(deletedId) => {
               setIncidents((prev) => prev.filter((i) => i._id !== deletedId));
               setFocusedIncident((prev) => (prev?._id === deletedId ? null : prev));
+              setActiveDispatchRoute((prev) => (prev?.incidentId === deletedId ? null : prev));
             }}
           />
         </div>
@@ -541,6 +596,7 @@ export default function App() {
       {showModal && (
         <ReportModal
           coords={selectedCoords}
+          lang={lang}
           onClose={() => setShowModal(false)}
           onCreated={(data) => {
             setSelectedCoords(null);
