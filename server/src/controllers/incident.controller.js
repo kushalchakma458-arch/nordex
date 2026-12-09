@@ -51,7 +51,7 @@ function haversineKm([lng1, lat1], [lng2, lat2]) {
     return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
 }
 
-function parseNeedsField(rawNeeds, category) {
+function parseNeedsField(rawNeeds) {
     if (Array.isArray(rawNeeds)) {
         return rawNeeds.map((s) => String(s).trim()).filter(Boolean);
     }
@@ -65,7 +65,7 @@ function parseNeedsField(rawNeeds, category) {
             return rawNeeds.split(',').map((s) => s.trim()).filter(Boolean);
         }
     }
-    return category === 'flood' ? COMMON_FLOOD_NEEDS : ['Emergency Relief Kit', 'First Aid Support'];
+    return COMMON_FLOOD_NEEDS;
 }
 
 function normalizeAllocatedResources(resources, allocatedResources) {
@@ -132,9 +132,9 @@ export const createIncident = async (req, res) => {
         const lng = parseFloat(longitude);
         const lat = parseFloat(latitude);
         const point = { type: 'Point', coordinates: [lng, lat] };
-        const resolvedCategory = category || 'flood';
+        const resolvedCategory = category || 'river_overflow';
         const parsedAffectedCount = Math.max(1, parseInt(estimatedAffectedCount, 10) || 10);
-        const parsedNeeds = parseNeedsField(requestedNeeds, resolvedCategory);
+        const parsedNeeds = parseNeedsField(requestedNeeds);
 
         // 1. Spatial Check: Is this inside a known Assam flood hazard polygon?
         const matchedZone = await HazardZone.findOne({
@@ -335,10 +335,10 @@ export const analyzePreviewImage = async (req, res) => {
         const lang = req.body.language === 'as' ? 'Assamese' : 'English';
         const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-        const prompt = `Analyze this disaster/flood image from Assam, India. Return ONLY valid JSON (no markdown fences) with these exact keys:
+        const prompt = `Analyze this flood image from Assam, India. Return ONLY valid JSON (no markdown fences) with these exact keys:
 {
-  "title": "short descriptive incident headline in ${lang}",
-  "category": "one of: flood, landslide, road_blockage, medical_emergency, infrastructure",
+  "title": "short descriptive flood headline in ${lang}",
+  "category": "one of: river_overflow, flash_flood, urban_waterlogging, embankment_breach, stranded_rescue",
   "estimatedAffectedCount": 25,
   "waterDepthEstimate": "e.g., Ankle-deep (~0.5 ft), Knee-deep (~1.5 ft), Waist-deep (~3 ft), or N/A",
   "suggestedNeeds": ["array of 2-3 items from: Safe Drinking Water, Dry Rations & Food, Medical & ORS Kit, Tarpaulin & Shelter, Rescue Boat / Dewatering"],
@@ -346,7 +346,7 @@ export const analyzePreviewImage = async (req, res) => {
 }`;
 
         const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
+            model: 'gemini-3.5-flash-lite',
             contents: [
                 {
                     inlineData: {
@@ -356,6 +356,9 @@ export const analyzePreviewImage = async (req, res) => {
                 },
                 prompt,
             ],
+            config: {
+                responseMimeType: 'application/json',
+            },
         });
 
         const rawText = (response.text || '').replace(/```json|```/g, '').trim();
